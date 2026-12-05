@@ -53,6 +53,7 @@
 #include "../../transfer/ps5st_http.h"
 #include "../../transfer/ps5st_jobs.h"
 #include "../../transfer/ps5st_platform.h"
+#include "../../transfer/ps5st_sfo.h"
 
 extern int ps5st_worker_start(pthread_mutex_t *shared_mtx);
 extern int ps5st_ppr_derive(const uint8_t in32[32], uint8_t out40[40]);
@@ -5206,15 +5207,32 @@ static int cloud_upload_zip_file(const cloud_config_t *cfg, const char *remote_d
      return ps5st_worker_decrypt_file(src_container, out_dir, include_sce_sys, err, err_sz);
  }
 
+ /* The platform API takes canonical (numeric) account IDs, but the bundled
+  * worker copies its hex string into param.sfo byte-for-byte, so hand it the
+  * little-endian SFO byte order. */
+ static int plat_aid_to_worker_hex(const char *canonical, char out17[17],
+                                   char *err, size_t err_sz) {
+     if (!ps5st_is_valid_hex16(canonical)) {
+         if (err && err_sz) snprintf(err, err_sz, "Invalid account ID: %s", canonical);
+         return -1;
+     }
+     ps5st_reverse_hex16(canonical, out17);
+     return 0;
+ }
+
  int ps5st_plat_encrypt_dir(const char *files_dir, const char *savename,
                             const char *account_id_hex, const char *out_container,
                             char *err, size_t err_sz) {
-     return ps5st_worker_encrypt_dir(files_dir, savename, account_id_hex, out_container, err, err_sz);
+     char sfo_aid[17];
+     if (plat_aid_to_worker_hex(account_id_hex, sfo_aid, err, err_sz) < 0) return -1;
+     return ps5st_worker_encrypt_dir(files_dir, savename, sfo_aid, out_container, err, err_sz);
  }
 
  int ps5st_plat_resign_file(const char *src_container, const char *account_id_hex,
                             const char *out_container, char *err, size_t err_sz) {
-     return ps5st_worker_resign_file(src_container, account_id_hex, out_container, err, err_sz);
+     char sfo_aid[17];
+     if (plat_aid_to_worker_hex(account_id_hex, sfo_aid, err, err_sz) < 0) return -1;
+     return ps5st_worker_resign_file(src_container, sfo_aid, out_container, err, err_sz);
  }
 
  int ps5st_plat_install_save(const char *src_container, const char *uid_hex,
